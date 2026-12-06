@@ -12,12 +12,12 @@ import java.util.List;
 @Controller
 public class LoginController {
 
-    @Mapping(value = "login", method = "GET")
+    @Mapping(value = "demo-login", method = "GET")
     public ModelView loginPage() {
         return new ModelView("authorize/login");
     }
 
-    @Mapping(value = "login", method = "POST")
+    @Mapping(value = "demo-login", method = "POST")
     public ModelView connecter(HttpServletRequest request) {
 
         // Utilisateur de test

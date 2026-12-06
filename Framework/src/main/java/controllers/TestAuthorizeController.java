@@ -23,7 +23,7 @@ public class TestAuthorizeController {
         return mv;
     }
 
-    @Mapping(value = "login", method = "GET")
+    @Mapping(value = "demo-login-page", method = "GET")
     public ModelView loginPage() {
         return new ModelView("authorize/login");
     }
