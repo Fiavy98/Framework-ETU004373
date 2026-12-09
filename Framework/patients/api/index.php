@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
 
+require_once dirname(__DIR__) . '/shared/database.php';
+require_once dirname(__DIR__) . '/shared/qr_storage.php';
+
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
@@ -16,12 +19,7 @@ function input(): array {
     return $data;
 }
 function db(): PDO {
-    static $pdo = null;
-    if ($pdo === null) {
-        $dsn = getenv('PATIENTS_DB_DSN') ?: 'mysql:host=127.0.0.1;dbname=gestion_patient;charset=utf8mb4';
-        $pdo = new PDO($dsn, getenv('PATIENTS_DB_USER') ?: 'root', getenv('PATIENTS_DB_PASSWORD') ?: '', [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
-    }
-    return $pdo;
+    return patientsDb();
 }
 function requireService(): void {
     $expected = getenv('PATIENTS_API_KEY') ?: '';
@@ -59,6 +57,7 @@ $method = $_SERVER['REQUEST_METHOD'];
 $path = trim(parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH) ?? '', '/');
 $parts = explode('/', $path);
 $resource = end($parts);
+$generatedQrFile = null;
 
 try {
     $pdo = db();
@@ -73,7 +72,12 @@ try {
         $s->execute([strtolower(trim($d['email'])), password_hash($d['mot_de_passe'], PASSWORD_DEFAULT)]); $uid = (int)$pdo->lastInsertId();
         $s = $pdo->prepare('INSERT INTO patients(utilisateur_id,nom,prenom,date_naissance,sexe,telephone,adresse) VALUES(?,?,?,?,?,?,?)');
         $s->execute([$uid, trim($d['nom']), trim($d['prenom']), $d['date_naissance'] ?: null, $d['sexe'] ?: null, $d['telephone'] ?? null, $d['adresse'] ?? null]);
-        $pdo->commit(); respond(201, ['id' => $uid, 'email' => strtolower(trim($d['email'])), 'role' => 'PATIENT', 'nom' => trim($d['prenom'].' '.$d['nom'])]);
+        $patientId = (int) $pdo->lastInsertId();
+        $qrPath = generatePatientQr($patientId);
+        $generatedQrFile = patientQrAbsolutePath($qrPath);
+        $s = $pdo->prepare('INSERT INTO qr_codes(patient_id,chemin_fichier) VALUES(?,?)');
+        $s->execute([$patientId, $qrPath]);
+        $pdo->commit(); respond(201, ['id' => $uid, 'patient_id' => $patientId, 'email' => strtolower(trim($d['email'])), 'role' => 'PATIENT', 'nom' => trim($d['prenom'].' '.$d['nom'])]);
     }
     if ($method === 'POST' && $resource === 'login') {
         $d = input(); $s = $pdo->prepare('SELECT u.id,u.email,u.mot_de_passe,u.role, COALESCE(CONCAT(p.prenom," ",p.nom),CONCAT(m.prenom," ",m.nom)) AS nom FROM utilisateurs u LEFT JOIN patients p ON p.utilisateur_id=u.id LEFT JOIN medecins m ON m.utilisateur_id=u.id WHERE u.email=? AND ((u.role="PATIENT" AND p.id IS NOT NULL) OR (u.role="MEDECIN" AND m.id IS NOT NULL))');
@@ -113,7 +117,12 @@ try {
         }
         if ($method === 'DELETE') {
             if ($user['role'] !== 'PATIENT' || (int)$patient['utilisateur_id'] !== $user['id']) respond(403, ['error' => 'Suppression de votre propre compte uniquement']);
-            $s = $pdo->prepare('DELETE FROM utilisateurs WHERE id=?'); $s->execute([$user['id']]); respond(200, ['ok' => true]);
+            $qr = $pdo->prepare('SELECT chemin_fichier FROM qr_codes WHERE patient_id=?');
+            $qr->execute([$pid]);
+            $qrPath = $qr->fetchColumn();
+            $s = $pdo->prepare('DELETE FROM utilisateurs WHERE id=?'); $s->execute([$user['id']]);
+            if ($qrPath) { $file = patientQrAbsolutePath((string) $qrPath); if (is_file($file)) unlink($file); }
+            respond(200, ['ok' => true]);
         }
     }
     if ($resource === 'dossier' && isset($parts[count($parts)-2]) && ctype_digit($parts[count($parts)-2])) {
@@ -124,6 +133,7 @@ try {
     respond(404, ['error' => 'Route API inconnue']);
 } catch (PDOException $e) {
     if ($pdo instanceof PDO && $pdo->inTransaction()) $pdo->rollBack();
+    if ($generatedQrFile !== null && is_file($generatedQrFile)) unlink($generatedQrFile);
     if ($e->getCode() === '23000') respond(409, ['error' => 'Cette adresse email est déjà utilisée']);
     error_log($e->getMessage()); respond(500, ['error' => 'Erreur base de données']);
-} catch (Throwable $e) { if ($pdo instanceof PDO && $pdo->inTransaction()) $pdo->rollBack(); error_log($e->getMessage()); respond(500, ['error' => 'Erreur interne']); }
+} catch (Throwable $e) { if ($pdo instanceof PDO && $pdo->inTransaction()) $pdo->rollBack(); if ($generatedQrFile !== null && is_file($generatedQrFile)) unlink($generatedQrFile); error_log($e->getMessage()); respond(500, ['error' => $e instanceof RuntimeException ? $e->getMessage() : 'Erreur interne']); }

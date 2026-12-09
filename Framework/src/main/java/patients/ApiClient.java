@@ -36,6 +36,31 @@ final class ApiClient {
         }
         return parsed;
     }
+    static byte[] callBinary(String path, User user) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(BASE + "/" + path).openConnection();
+        c.setRequestMethod("GET");
+        c.setConnectTimeout(5000);
+        c.setReadTimeout(10000);
+        c.setRequestProperty("Accept", "image/png, application/json");
+        c.setRequestProperty("X-Patients-Api-Key", KEY);
+        if (user != null) {
+            c.setRequestProperty("X-User-Id", String.valueOf(user.getId()));
+            c.setRequestProperty("X-User-Role", user.getRoles().get(0));
+        }
+        int status = c.getResponseCode();
+        InputStream input = status >= 400 ? c.getErrorStream() : c.getInputStream();
+        if (status >= 400) {
+            if (input != null) try (InputStream ignored = input) { while (ignored.read() != -1) { /* drain */ } }
+            throw new ApiException(status, "API QR indisponible (HTTP " + status + ")");
+        }
+        try (InputStream stream = input; ByteArrayOutputStream bytes = new ByteArrayOutputStream()) {
+            if (stream == null) throw new IllegalArgumentException("Image QR vide");
+            byte[] buffer = new byte[4096];
+            int length;
+            while ((length = stream.read(buffer)) != -1) bytes.write(buffer, 0, length);
+            return bytes.toByteArray();
+        }
+    }
     static Map<String,Object> map(Object o){return o instanceof Map?(Map<String,Object>)o:new LinkedHashMap<String,Object>();}
     static List<Object> list(Object o){return o instanceof List?(List<Object>)o:new ArrayList<Object>();}
     static Map<String,Object> obj(Object... kv){Map<String,Object> m=new LinkedHashMap<>();for(int i=0;i<kv.length;i+=2)m.put((String)kv[i],kv[i+1]);return m;}

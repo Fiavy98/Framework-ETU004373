@@ -14,7 +14,7 @@ INSERT INTO patients (utilisateur_id, nom, prenom, date_naissance, sexe, telepho
 SELECT u.id, 'Rasoanaivo', 'Mamy', '1995-04-12', 'F', '+261 34 00 000 01', 'Antananarivo'
 FROM utilisateurs u
 WHERE u.email = 'patient1@example.test' AND u.role = 'PATIENT'
-  AND NOT EXISTS (SELECT 1 FROM patients p WHERE p.utilisateur_id = u.id);
+  AN000D NOT EXISTS (SELECT 1 FROM patients p WHERE p.utilisateur_id = u.id);
 
 INSERT INTO patients (utilisateur_id, nom, prenom, date_naissance, sexe, telephone, adresse)
 SELECT u.id, 'Andrianina', 'Tojo', '1988-09-23', 'M', '+261 34 00 000 02', 'Antananarivo'
